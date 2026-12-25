@@ -1,0 +1,55 @@
+name: Land update
+description: >-
+  Pushes the checked out commit to main, only if the required check job of the
+  test workflow passes on it. The calling job needs GH_TOKEN and the contents,
+  actions and statuses write permissions.
+
+inputs:
+  branch:
+    description: Temporary branch to test the update on
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # Pushes with the token of a workflow do not start other workflows, so
+    # start the tests explicitly.
+    - name: Test the update
+      id: test
+      shell: bash
+      env:
+        BRANCH: ${{ inputs.branch }}
+      run: |
+        sha=$(git rev-parse HEAD)
+        git push --force origin "HEAD:refs/heads/$BRANCH"
+        gh workflow run test.yaml --ref "$BRANCH"
+        for _ in $(seq 20); do
+          sleep 6
+          id=$(gh run list --workflow test.yaml --commit "$sha" --event workflow_dispatch --json databaseId --jq '.[0].databaseId // empty')
+          if [ -n "$id" ]; then break; fi
+        done
+        if [ -z "$id" ]; then echo "::error::the test workflow did not start"; exit 1; fi
+        # Look only at the required job: external-links may fail for reasons
+        # unrelated to the update.
+        job() { gh run view "$id" --json jobs --jq ".jobs[] | select(.name == \"check\") | .$1"; }
+        while [ "$(job status)" != completed ]; do sleep 15; done
+        conclusion=$(job conclusion)
+        echo "check in run $id: $conclusion"
+        [ "$conclusion" = success ]
+        echo "url=$(job url)" >> "$GITHUB_OUTPUT"
+    # The ruleset of main ignores checks of workflow_dispatch runs, so report
+    # the result as a commit status. This step runs only if the check passed.
+    - name: Report the result
+      shell: bash
+      env:
+        URL: ${{ steps.test.outputs.url }}
+      run: |
+        gh api --silent "repos/$GITHUB_REPOSITORY/statuses/$(git rev-parse HEAD)" -f state=success \
+          -f context=check -f target_url="$URL" -f description="Passed in the test workflow"
+    - name: Push the update to main
+      shell: bash
+      env:
+        BRANCH: ${{ inputs.branch }}
+      run: |
+        git push origin HEAD:refs/heads/main
+        git push origin --delete "$BRANCH"

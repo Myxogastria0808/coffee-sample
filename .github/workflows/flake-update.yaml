@@ -1,0 +1,57 @@
+name: flake-update
+
+# Updates flake.lock every week, and ZOLA_VERSION in netlify.toml to the Zola
+# version it provides, so that CI and Netlify build with the same version. The
+# update reaches main only if the required check job of the test workflow passes
+# on it.
+on:
+  schedule:
+    - cron: "0 3 * * 3" # Wednesday 12:00 JST
+  workflow_dispatch:
+
+permissions: {}
+
+# Shared with update-submodule: both push to main.
+concurrency: update-main
+
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write # push the update
+      actions: write # start the test workflow
+      statuses: write # report its result
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main # not the commit of the event: main may have moved while queued
+      - name: Install Nix
+        uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - name: Update flake.lock and ZOLA_VERSION
+        id: update
+        run: |
+          nix flake update
+          # Only evaluate the version: do not run new binaries in this job, which
+          # has write access.
+          version=$(nix eval --raw --inputs-from . nixpkgs#zola.version)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          sed -i "s/^ZOLA_VERSION = .*/ZOLA_VERSION = \"$version\"/" netlify.toml
+          grep -qxF "ZOLA_VERSION = \"$version\"" netlify.toml
+          if git diff --quiet -- flake.lock netlify.toml; then
+            echo "flake.lock and ZOLA_VERSION are up to date"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore: update flake.lock and ZOLA_VERSION" -- flake.lock netlify.toml
+          echo "updated=true" >> "$GITHUB_OUTPUT"
+      - name: Land the update
+        if: steps.update.outputs.updated
+        uses: ./.github/actions/land-update
+        with:
+          branch: flake-update
