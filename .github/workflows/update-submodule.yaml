@@ -1,5 +1,8 @@
 name: Update Submodule
 
+# Updates the coffee theme to the latest commit of its main branch. The update
+# reaches main only if the required check job of the test workflow passes on it.
+
 # References
 # https://zenn.dev/ymmmtym/articles/dc741561759a49
 # https://qiita.com/keiswe/items/7bcb29ea6c29d710b64b
@@ -11,31 +14,42 @@ on:
     branches: ['main']
   workflow_dispatch:
 
-permissions:
-  contents: write
+permissions: {}
+
+# Shared with flake-update: both push to main.
+concurrency: update-main
 
 jobs:
   update-submodule:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-
+    timeout-minutes: 45
+    permissions:
+      contents: write # push the update
+      actions: write # start the test workflow
+      statuses: write # report its result
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
-    - name: Checkout
-      uses: actions/checkout@v7
-      with:
-        submodules: 'recursive'
-    - name: Update submodules
-      run: |
-        git submodule update --init --remote --recursive
-    - name: Show git status
-      run: echo "$(git status --porcelain)"
-    - name: Commit changes
-      run: |
-        if [ -z "$(git status --porcelain)" ]; then
-          echo "No changes to commit."
-          exit 0
-        fi
-        git config --local user.email "github-actions[bot]@users.noreply.github.com"
-        git config --local user.name "github-actions[bot]"
-        git add .
-        git commit -m "Update submodules at $(date "+DATE: %Y-%m-%d TIME: %H:%M:%S")"
-        git push
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main # not the commit of the event: main may have moved while queued
+          submodules: 'recursive'
+      - name: Update submodules
+        id: update
+        run: |
+          git submodule update --init --remote --recursive
+          if git diff --quiet -- docs/themes/coffee; then
+            echo "The theme is up to date"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update submodules at $(date "+DATE: %Y-%m-%d TIME: %H:%M:%S")" -- docs/themes/coffee
+          echo "updated=true" >> "$GITHUB_OUTPUT"
+      - name: Land the update
+        if: steps.update.outputs.updated
+        uses: ./.github/actions/land-update
+        with:
+          branch: submodule-update
