@@ -1,7 +1,7 @@
 name: Update Submodule
 
 # Updates the coffee theme to the latest commit of its main branch. The update
-# reaches main only if the required check job of the test workflow passes on it.
+# reaches main only if the check and lefthook jobs of the test workflow pass on it.
 
 # References
 # https://zenn.dev/ymmmtym/articles/dc741561759a49

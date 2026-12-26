@@ -18,7 +18,10 @@ Both workflows can also be started by hand from the Actions page.
 | Job              | Runs                                             | Required |
 | ---------------- | ------------------------------------------------ | -------- |
 | `check`          | `zola check --skip-external-links`, `zola build` | Yes      |
+| `lefthook`       | The [Git hooks](#git-hooks)                      | No       |
 | `external-links` | `zola check`, including links to other sites     | No       |
+
+`lefthook` is not required by the ruleset, so it does not stop the automerge of Renovate. The updates of `flake.lock` and the theme do wait for it.
 
 `external-links` is not required, because other sites can fail for reasons unrelated to the update.
 
@@ -40,11 +43,25 @@ These do not use Renovate, and there is no pull request.
 
 1. The workflow commits the update. `flake-update` also sets `ZOLA_VERSION` in [`netlify.toml`](../netlify.toml) to the Zola version of the new `flake.lock`, so that CI and Netlify build with the same version.
 2. The [`land-update` action](actions/land-update/action.yaml) pushes the commit to a temporary branch, `flake-update` or `submodule-update`, and runs the `test` workflow there.
-3. If `check` passes, the action reports this as a commit status, pushes the commit to `main` and deletes the branch.
+3. If `check` and `lefthook` pass, the action reports this as a commit status, pushes the commit to `main` and deletes the branch.
 
 If something fails, `main` stays as it is and the next run tries again. The temporary branch may remain; the next update overwrites it.
 
 The two workflows never run at the same time, because both push to `main`.
+
+## Git hooks
+
+[lefthook](https://github.com/evilmartians/lefthook) runs these commands before every commit. They are defined in [`lefthook.yml`](../lefthook.yml).
+
+| Hook       | Runs                                           |
+| ---------- | ---------------------------------------------- |
+| `check`    | `zola --root docs check --skip-external-links` |
+| `build`    | `zola --root docs build`                       |
+| `gitleaks` | `gitleaks protect --staged`                    |
+
+Entering the Nix dev shell (`nix develop` or direnv) in the root of the repository installs the hooks. Commit from there, because it also provides the tools.
+
+Hooks can be skipped, and commits made on GitHub or by Renovate do not run them. So the [`lefthook` workflow](workflows/lefthook.yaml) runs them again on all files, fails if they change a file, and scans the whole history with gitleaks. It is called by the `test` workflow as the job `lefthook`.
 
 ## Setup
 
