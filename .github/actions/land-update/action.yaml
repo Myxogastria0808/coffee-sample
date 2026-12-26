@@ -1,7 +1,7 @@
 name: Land update
 description: >-
-  Pushes the checked out commit to main, only if the required check job of the
-  test workflow passes on it. The calling job needs GH_TOKEN and the contents,
+  Pushes the checked out commit to main, only if the check and lefthook jobs of
+  the test workflow pass on it. The calling job needs GH_TOKEN and the contents,
   actions and statuses write permissions.
 
 inputs:
@@ -29,16 +29,15 @@ runs:
           if [ -n "$id" ]; then break; fi
         done
         if [ -z "$id" ]; then echo "::error::the test workflow did not start"; exit 1; fi
-        # Look only at the required job: external-links may fail for reasons
+        # Look only at these jobs: external-links may fail for reasons
         # unrelated to the update.
-        job() { gh run view "$id" --json jobs --jq ".jobs[] | select(.name == \"check\") | .$1"; }
-        while [ "$(job status)" != completed ]; do sleep 15; done
-        conclusion=$(job conclusion)
-        echo "check in run $id: $conclusion"
-        [ "$conclusion" = success ]
-        echo "url=$(job url)" >> "$GITHUB_OUTPUT"
+        jobs() { gh run view "$id" --json jobs --jq "[.jobs[] | select(.name == \"check\" or .name == \"lefthook / lefthook\")] | $1"; }
+        while [ "$(jobs 'length == 2 and all(.status == "completed")')" != true ]; do sleep 15; done
+        echo "run $id: $(jobs 'map("\(.name): \(.conclusion)") | join(", ")')"
+        [ "$(jobs 'all(.conclusion == "success")')" = true ]
+        echo "url=$(jobs '.[] | select(.name == "check") | .url')" >> "$GITHUB_OUTPUT"
     # The ruleset of main ignores checks of workflow_dispatch runs, so report
-    # the result as a commit status. This step runs only if the check passed.
+    # the result as a commit status. This step runs only if the checks passed.
     - name: Report the result
       shell: bash
       env:

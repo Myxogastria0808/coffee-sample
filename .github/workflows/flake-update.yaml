@@ -2,7 +2,7 @@ name: flake-update
 
 # Updates flake.lock every week, and ZOLA_VERSION in netlify.toml to the Zola
 # version it provides, so that CI and Netlify build with the same version. The
-# update reaches main only if the required check job of the test workflow passes
+# update reaches main only if the check and lefthook jobs of the test workflow pass
 # on it.
 on:
   schedule:

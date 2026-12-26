@@ -11,6 +11,9 @@ permissions:
   contents: read
 
 jobs:
+  lefthook:
+    uses: ./.github/workflows/lefthook.yaml
+
   # Required status check: Renovate automerge and the land-update action depend
   # on this job name.
   check:
